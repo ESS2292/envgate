@@ -29,7 +29,7 @@
   <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32" />
   <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
   <link rel="stylesheet" href="../styles.css" />
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Environment variable guides", "description": "Practical guides for validating .env files against .env.example in CI, catching missing or empty GitHub Actions secrets, preventing Node.js deploy failures, comparing EnvGate Lite, the CLI, dotenv, and schema validators, and running EnvGate, RuntimeGate, and LockGate Lite in one workflow.", "author": {"@type": "Person", "name": "Emilio Straubel"}, "datePublished": "2026-11-10", "dateModified": "2026-11-27", "mainEntityOfPage": "https://ess2292.github.io/envgate/guides/"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "Environment variable guides", "description": "Practical guides for validating .env files against .env.example in CI, catching missing or empty GitHub Actions secrets, preventing Node.js deploy failures, comparing EnvGate Lite, the CLI, dotenv, and schema validators, and running EnvGate, RuntimeGate, and LockGate Lite in one workflow.", "author": {"@type": "Person", "name": "Emilio Straubel"}, "datePublished": "2026-11-10", "dateModified": "2026-11-29", "mainEntityOfPage": "https://ess2292.github.io/envgate/guides/"}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -59,6 +59,10 @@
         <p>Short, practical guides about keeping environment configuration in sync, so a missing variable fails a check instead of a deploy. Code samples are meant to be copied and run.</p>
       </section>
       <div class="guide-list">
+        <article class="guide-card">
+          <h2><a href="dotenv-not-loading-es-modules-import-order.html">dotenv not loading: <code>process.env</code> undefined with ES modules, <code>import</code> order, and the working directory</a></h2>
+          <p>Why a module sees undefined after dotenv.config() (ES module imports run first; dotenv reads .env from the current directory and returns the error instead of throwing; an empty job variable beats .env), and a tested env module and CI checks that stop the process instead.</p>
+        </article>
         <article class="guide-card">
           <h2><a href="python-os-environ-keyerror-pytest-ci.html">Python <code>KeyError</code> from <code>os.environ</code> in pytest on CI (the <code>.env</code> file is not loaded)</a></h2>
           <p>Why pytest fails on CI with KeyError: 'DATABASE_URL' (pytest ignores .env; load_dotenv, pytest-dotenv and pydantic-settings load nothing without the file; an empty GitHub secret beats .env), and tested conftest.py, pydantic and CI checks that stop the run instead.</p>

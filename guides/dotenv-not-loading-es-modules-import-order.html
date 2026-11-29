@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>dotenv Not Loading: process.env Undefined With ES Modules, import Order, and the Working Directory — EnvGate Guides</title>
+  <meta name="description" content="Why process.env.X is undefined after dotenv.config(): ES module imports run before your code, dotenv reads .env from the current directory, and an empty job variable beats .env. Tested fixes that stop the process instead." />
+  <meta name="author" content="Emilio Straubel" />
+  <meta name="robots" content="noindex" />
+  <link rel="canonical" href="https://ess2292.github.io/envgate/guides/dotenv-not-loading-es-modules-import-order.html" />
+  <meta property="og:title" content="dotenv Not Loading: process.env Undefined With ES Modules, import Order, and the Working Directory — EnvGate Guides" />
+  <meta property="og:description" content="Why process.env.X is undefined after dotenv.config(): ES module imports run before your code, dotenv reads .env from the current directory, and an empty job variable beats .env. Tested fixes that stop the process instead." />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://ess2292.github.io/envgate/guides/dotenv-not-loading-es-modules-import-order.html" />
+  <meta property="og:site_name" content="EnvGate" />
+  <meta property="og:image" content="https://ess2292.github.io/envgate/og-image.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="EnvGate — CI-friendly env checker" />
+  <meta property="article:published_time" content="2026-11-29" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="dotenv Not Loading: process.env Undefined With ES Modules, import Order, and the Working Directory — EnvGate Guides" />
+  <meta name="twitter:description" content="Why process.env.X is undefined after dotenv.config(): ES module imports run before your code, dotenv reads .env from the current directory, and an empty job variable beats .env. Tested fixes that stop the process instead." />
+  <meta name="twitter:image" content="https://ess2292.github.io/envgate/og-image.png" />
+  <meta name="twitter:image:alt" content="EnvGate — CI-friendly env checker" />
+  <meta name="theme-color" content="#0b1220" />
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="../favicon-32.png" type="image/png" sizes="32x32" />
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
+  <link rel="stylesheet" href="../styles.css" />
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "dotenv not loading: process.env undefined with ES modules, import order, and the working directory", "description": "Why process.env.X is undefined after dotenv.config(): ES module imports run before your code, dotenv reads .env from the current directory, and an empty job variable beats .env. Tested fixes that stop the process instead.", "author": {"@type": "Person", "name": "Emilio Straubel"}, "datePublished": "2026-11-29", "dateModified": "2026-11-29", "mainEntityOfPage": "https://ess2292.github.io/envgate/guides/dotenv-not-loading-es-modules-import-order.html"}</script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="wrap">
+    <nav class="site-nav" aria-label="Primary">
+      <a class="brand" href="../index.html">
+        <span class="brand-mark" aria-hidden="true">eg</span>
+        EnvGate
+      </a>
+      <ul class="nav-links">
+        <li><a href="../index.html#checks">What it checks</a></li>
+        <li><a href="../index.html#demo">Demo</a></li>
+        <li><a href="../index.html#ci">CI</a></li>
+        <li><a href="../index.html#limits">Limits</a></li>
+        <li><a href="../index.html#pricing">Pricing</a></li>
+        <li><a href="index.html" aria-current="page">Guides</a></li>
+        <li><a href="../index.html#faq">FAQ</a></li>
+        <li><a href="https://github.com/ESS2292/envgate-action">Lite Action</a></li>
+      </ul>
+    </nav>
+    <main id="main" class="article">
+      <p class="crumbs"><a href="../index.html">EnvGate</a> / <a href="index.html">Guides</a></p>
+      <section>
+        <div class="eyebrow">Guide &middot; November 29, 2026</div>
+        <h1>dotenv not loading: <code>process.env</code> undefined with ES modules, <code>import</code> order, and the working directory</h1>
+        <p class="lead">You call <code>dotenv.config()</code>, the log says the variables were injected, and a module still sees <code>undefined</code>. In ES modules, every <code>import</code> runs before the code in the importing file, so a config module that reads <code>process.env</code> at load time runs before <code>config()</code>. The second common cause is that dotenv looks for <code>.env</code> in the current working directory, not next to your code. Here is what each setup actually does, and how to make a missing or empty variable stop the process with a clear message.</p>
+
+        <p>Everything below was run on November 29, 2026 on Linux with Node.js 24.22.1, npm 11.21.1, dotenv 18.0.10, TypeScript 7.0.2, tsx 4.23.15, EnvGate 0.2.1, and the EnvGate Lite Action source at tag <code>v1</code> (commit <code>aaae8a9</code>). No GitHub Actions runner was used; where this page describes runner behavior, it quotes GitHub&rsquo;s docs. Output is pasted as printed, except where a line says it was trimmed.</p>
+
+        <h2>The import-order bug</h2>
+        <p>The sample project has <code>"type": "module"</code> in <code>package.json</code> and this <code>.env</code> in the project root:</p>
+        <pre class="code-block"><code>DATABASE_URL=postgres://app@localhost/app
+JWT_SECRET=dev-secret-123</code></pre>
+        <p><code>src/db.js</code> reads the variable when the module loads, the way most config and database modules do:</p>
+        <pre class="code-block"><code>export const databaseUrl = process.env.DATABASE_URL
+console.log('db.js sees DATABASE_URL =', JSON.stringify(databaseUrl))</code></pre>
+        <p><code>src/index.js</code> looks like it loads <code>.env</code> first:</p>
+        <pre class="code-block"><code>import dotenv from 'dotenv'
+dotenv.config()
+import { databaseUrl } from './db.js'
+
+console.log('index.js sees DATABASE_URL =', JSON.stringify(process.env.DATABASE_URL))
+console.log('db.js exported         =', JSON.stringify(databaseUrl))</code></pre>
+        <pre class="code-block"><code>$ node src/index.js
+db.js sees DATABASE_URL = undefined
+◇ injected env (2) from .env
+index.js sees DATABASE_URL = "postgres://app@localhost/app"
+db.js exported         = undefined
+exit=0</code></pre>
+        <p>The order of the output is the explanation: <code>db.js</code> ran first, then dotenv injected the two keys, then the rest of <code>index.js</code> ran. <code>process.env</code> is correct by the time <code>index.js</code> reads it, but <code>db.js</code> already exported <code>undefined</code>, and the process exited 0. MDN&rsquo;s <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/import#hoisting"><code>import</code> reference</a> (mdn/content at <code>439a8c0</code>) says: &ldquo;Import declarations are hoisted. In this case, that means that the bindings the imports introduce are available in the entire module scope, and the imported modules&rsquo; side effects are produced before the rest of the module&rsquo;s code runs.&rdquo;</p>
+        <p>The same pattern with <code>require()</code> in CommonJS works, because <code>require</code> is an ordinary function call that runs in source order:</p>
+        <pre class="code-block"><code>// CommonJS: const dotenv = require('dotenv'); dotenv.config(); const { databaseUrl } = require('./db.js')
+$ node src/index.js
+◇ injected env (2) from .env
+db.js sees DATABASE_URL = "postgres://app@localhost/app"
+db.js exported         = "postgres://app@localhost/app"
+exit=0</code></pre>
+        <p>That is why the bug often shows up during a migration rather than in new code. The same TypeScript source (<code>import dotenv from 'dotenv'; dotenv.config(); import { databaseUrl } from './db.js'</code>) behaved differently depending on the output format:</p>
+        <table class="compare">
+          <thead><tr><th>How the <code>.ts</code> file was run</th><th>What <code>db.ts</code> saw</th></tr></thead>
+          <tbody>
+            <tr><td><code>tsc --module commonjs</code>, then <code>node out-cjs/index.js</code></td><td>the value (the emitted file keeps <code>require("dotenv")</code>, <code>config()</code>, <code>require("./db")</code> in source order)</td></tr>
+            <tr><td><code>tsc --module nodenext</code> with <code>"type": "module"</code>, then <code>node out-esm/index.js</code></td><td><code>undefined</code> (the emitted file keeps the <code>import</code> statements, which are hoisted)</td></tr>
+            <tr><td><code>npx tsx src/index.ts</code> with <code>"type": "module"</code></td><td><code>undefined</code></td></tr>
+          </tbody>
+        </table>
+
+        <h2>What fixes the order, and what does not</h2>
+        <p>Same <code>db.js</code>, run from the project root, with the <code>.env</code> above:</p>
+        <table class="compare">
+          <thead><tr><th>Entry file or command</th><th>What <code>db.js</code> saw</th></tr></thead>
+          <tbody>
+            <tr><td><code>import 'dotenv/config'</code> as the first line, then <code>import { databaseUrl } from './db.js'</code></td><td>the value</td></tr>
+            <tr><td><code>import 'dotenv/config'</code> after the <code>db.js</code> import</td><td><code>undefined</code></td></tr>
+            <tr><td><code>process.loadEnvFile()</code> as the first line, then the <code>db.js</code> import</td><td><code>undefined</code> (same hoisting problem; Node&rsquo;s built-in loader is still a function call)</td></tr>
+            <tr><td>A <code>load-env.js</code> that calls <code>dotenv.config()</code>, imported first with <code>import './load-env.js'</code></td><td>the value</td></tr>
+            <tr><td><code>node --import dotenv/config src/index-plain.js</code></td><td>the value</td></tr>
+            <tr><td><code>node -r dotenv/config src/index-plain.js</code></td><td>the value</td></tr>
+            <tr><td><code>node --env-file=.env src/index-plain.js</code></td><td>the value</td></tr>
+          </tbody>
+        </table>
+        <p>The working fixes all load the file before the module that reads it is evaluated: a side-effect import placed first (imports are evaluated in order, each with its own imports first), a preload flag, or Node&rsquo;s own <code>--env-file</code>. The dotenv README at <code>v18.0.10</code> (commit <code>7ed8f36</code>) gives the same advice: &ldquo;Import <code>dotenv/config</code> before modules that read environment variables,&rdquo; and, for options, &ldquo;If imported modules read environment variables during initialization, use a tiny wrapper file.&rdquo;</p>
+        <p>One thing that makes this harder to spot: in dotenv 18.0.10, <code>import 'dotenv/config'</code> and the <code>-r</code>/<code>--import</code> preloads print nothing, while a direct <code>dotenv.config()</code> call prints <code>◇ injected env (N) from .env</code>. The README says <code>quiet</code> for &ldquo;<code>dotenv/config</code> imports and preloads default to <code>true</code>; set <code>DOTENV_QUIET=false</code> (or <code>DOTENV_CONFIG_QUIET=false</code>) in the shell to enable their startup message.&rdquo;</p>
+
+        <h2>The working-directory bug</h2>
+        <p>The README at the same tag: &ldquo;By default, <code>config</code> will look for a file called .env in the current working directory,&rdquo; with the default path <code>path.resolve(process.cwd(), '.env')</code>. It does not look next to the file that calls it. With the <code>load-env.js</code> fix above and <code>.env</code> in the project root:</p>
+        <pre class="code-block"><code>$ node src/server.js
+◇ injected env (2) from .env
+db.js sees DATABASE_URL = "postgres://app@localhost/app"
+server exported         = "postgres://app@localhost/app"
+exit=0
+
+$ cd src &amp;&amp; node server.js
+◇ injected env (0) from .env
+db.js sees DATABASE_URL = undefined
+server exported         = undefined
+exit=0</code></pre>
+        <p>The only hint is <code>(0)</code>. That count is not a reliable &ldquo;file missing&rdquo; signal either: with both keys already set in the shell and the file present, the same command printed <code>◇ injected env (0) from .env</code> and the app got the shell values, because dotenv does not overwrite existing variables. To see the real reason, pass <code>debug: true</code>, or check the returned <code>error</code>:</p>
+        <pre class="code-block"><code>// const result = dotenv.config({ debug: true }); console.log('result.error =', result.error &amp;&amp; result.error.code)
+$ cd src &amp;&amp; node load-env-debug.js
+┆ no encoding is specified (UTF-8 is used by default)
+┆ failed to load /workspace/eg-guide-2026-11-29/esm/src/.env ENOENT: no such file or directory, open '/workspace/eg-guide-2026-11-29/esm/src/.env'
+◇ injected env (0) from .env
+result.error = ENOENT
+exit=0</code></pre>
+        <p>dotenv returned the error instead of throwing, so the process kept going. Node&rsquo;s built-in loaders are also relative to the current directory but fail on a missing file. The <a href="https://nodejs.org/docs/v24.22.1/api/cli.html#--env-filefile">Node v24.22.1 CLI docs</a> (<code>doc/api/cli.md</code> at <code>ce7aaf1</code>) say <code>--env-file</code> &ldquo;Loads environment variables from a file relative to the current directory&rdquo; and &ldquo;An error is thrown if the file does not exist.&rdquo; From <code>src/</code>:</p>
+        <pre class="code-block"><code>$ cd src &amp;&amp; node --env-file=.env server.js
+/usr/local/lib/nodejs/node: .env: not found
+exit=9
+
+$ cd src &amp;&amp; node --import dotenv/config index-plain.js
+db.js sees DATABASE_URL = undefined
+db.js exported         = undefined
+exit=0
+
+$ cd src &amp;&amp; node load-env-file.js        # process.loadEnvFile()
+Error: ENOENT: no such file or directory, open '.env'
+(stack trimmed)
+exit=1</code></pre>
+        <p>Working directories change without anyone editing code. An npm workspace script runs from the package folder, not the repo root (in a test monorepo, <code>npm run start -w api</code> with a script that prints <code>process.cwd()</code> printed <code>&hellip;/packages/api</code>). A Dockerfile <code>WORKDIR</code>, a process manager, or a service unit can also start the app from another directory. And in a clean CI checkout <code>.env</code> is usually gitignored and absent no matter where you run from. The loud failures above (exit 9, exit 1) are better than <code>undefined</code>, but they fail on the file, not on the variable: a CI job that sets every value in its environment and has no <code>.env</code> still dies with <code>--env-file</code>.</p>
+
+        <h2>The empty-variable trap</h2>
+        <p>dotenv does not replace a variable that is already set, even to an empty string. README, <code>v18.0.10</code>: &ldquo;By default, we will never modify any environment variables that have already been set.&rdquo; (Node&rsquo;s <code>--env-file</code> docs say the same: &ldquo;the value from the environment takes precedence.&rdquo;) In GitHub Actions that matters because, per GitHub&rsquo;s <a href="https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets">secrets docs</a> (github/docs at <code>73e24e6</code>), &ldquo;If a secret has not been set, the return value of an expression referencing the secret &hellip; will be an empty string,&rdquo; and secrets other than <code>GITHUB_TOKEN</code> &ldquo;are not passed to the runner when a workflow is triggered from a forked repository.&rdquo; A job-level <code>JWT_SECRET: ${{ secrets.JWT_SECRET }}</code> on a fork pull request is therefore <code>""</code>, and a committed <code>.env</code> will not fill it. (Runner behavior quoted from the docs; the precedence was tested locally in the run with the variables preset in the shell.)</p>
+
+        <h2>Fix: one env module, imported first, that fails on missing or empty keys</h2>
+        <p>Put loading and checking in one file, anchor the path to the file instead of the working directory, and make it the first import of the entry file. <code>src/env.js</code>:</p>
+        <pre class="code-block"><code>// Import this first: `import './env.js'` at the top of the entry file.
+// Loads .env from the project root no matter what the current directory is,
+// then fails if any key listed in .env.example is unset or blank.
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import dotenv from 'dotenv'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+dotenv.config({ path: root + '.env', quiet: true })
+
+const keys = readFileSync(root + '.env.example', 'utf8')
+  .split(/\r?\n/)
+  .map((l) =&gt; l.trim())
+  .filter((l) =&gt; l &amp;&amp; !l.startsWith('#'))
+  .map((l) =&gt; l.replace(/^export\s+/, '').split('=')[0].trim())
+
+const missing = keys.filter((k) =&gt; !process.env[k] || !process.env[k].trim())
+if (missing.length) {
+  console.error(`Missing env: ${missing.join(', ')} (listed in .env.example)`)
+  process.exit(1)
+}</code></pre>
+        <pre class="code-block"><code>// src/main.js
+import './env.js'
+import { databaseUrl } from './db.js'
+console.log('main exported         =', JSON.stringify(databaseUrl))</code></pre>
+        <p><code>.env.example</code> lists <code>DATABASE_URL</code>, <code>JWT_SECRET</code>, and <code>REDIS_URL</code>. Results:</p>
+        <pre class="code-block"><code># .env has DATABASE_URL and JWT_SECRET, not REDIS_URL
+$ node src/main.js
+Missing env: REDIS_URL (listed in .env.example)
+exit=1
+
+# REDIS_URL added to .env
+$ node src/main.js
+db.js sees DATABASE_URL = "postgres://app@localhost/app"
+main exported         = "postgres://app@localhost/app"
+exit=0
+$ cd src &amp;&amp; node main.js                      # same output, exit=0
+$ cd /tmp &amp;&amp; node /path/to/project/src/main.js  # same output, exit=0
+
+# no .env (clean CI checkout)
+$ DATABASE_URL=postgres://ci@db/app JWT_SECRET= node src/main.js
+Missing env: JWT_SECRET, REDIS_URL (listed in .env.example)
+exit=1
+
+$ DATABASE_URL=postgres://ci@db/app JWT_SECRET=ci REDIS_URL=redis://redis:6379 node src/main.js
+db.js sees DATABASE_URL = "postgres://ci@db/app"
+main exported         = "postgres://ci@db/app"
+exit=0</code></pre>
+        <p>Limits of this file, as tested: it reads <code>.env.example</code> at runtime, so a container image that does not copy that file crashes at startup with <code>Error: ENOENT: no such file or directory, open '&hellip;/.env.example'</code> (exit 1) &mdash; copy it into the image or hard-code the key list. It only works if it really is the first import of the entry file; with a cyclic import graph, MDN notes that &ldquo;an imported module may not have finished evaluating.&rdquo; The simple parser does not handle quoted keys. And it decides that an empty value is an error, which also fails fork pull requests where secret-backed keys are always empty; decide what those runs should do.</p>
+
+        <h2>Check the job environment before the app starts</h2>
+        <p>In GitHub Actions, put the values at job level and run the free <a href="https://github.com/ESS2292/envgate-action">EnvGate Lite</a> Action before installing or starting anything:</p>
+        <pre class="code-block"><code>jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      REDIS_URL: ${{ vars.REDIS_URL }}
+      SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ESS2292/envgate-action@v1
+        with:
+          example: .env.example
+          fail-on-empty: "true"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: node src/main.js</code></pre>
+        <p>Run locally through the action&rsquo;s own <code>run()</code> entry point at <code>v1</code>, with the inputs passed as <code>INPUT_*</code> variables the way the runner does, <code>DATABASE_URL</code> set, <code>JWT_SECRET</code> empty, and <code>REDIS_URL</code> unset:</p>
+        <pre class="code-block"><code>::error title=Missing env key::REDIS_URL is listed in .env.example but is not set
+::error title=Empty env key::JWT_SECRET is set but empty
+EnvGate Lite: 1 missing, 1 empty (of 3).
+Full EnvGate CLI (placeholders, extra keys, secret shapes, JSON): https://ess2292.github.io/envgate/
+exit=1</code></pre>
+        <p>With <code>fail-on-empty</code> left at its default (<code>"false"</code>), the same environment printed <code>EnvGate Lite: 1 missing, 0 empty (of 3).</code> and the empty <code>JWT_SECRET</code> passed. With all three keys non-empty it printed <code>EnvGate Lite: OK, 3 key(s) present.</code> and returned 0.</p>
+
+        <h2>Check the <code>.env</code> file and the workflow locally</h2>
+        <p>The EnvGate CLI compares <code>.env</code> with <code>.env.example</code> and reads workflow <code>env:</code> blocks. In the sample repo, with <code>.env</code> missing <code>REDIS_URL</code> and <code>JWT_SECRET=changeme</code>:</p>
+        <pre class="code-block"><code>$ envgate check
+EnvGate check
+  examples: .env.example
+  env:      .env
+  workflows: .github/workflows/ci.yml
+
+Errors (2):
+  [missing_key] REDIS_URL: Missing key "REDIS_URL" (required by .env.example)
+  [placeholder] JWT_SECRET: Placeholder / empty value for "JWT_SECRET" in .env: placeholder (CHANGEME)
+
+Warnings (1):
+  [actions_undocumented] SENTRY_DSN: GitHub Actions env "SENTRY_DSN" in .github/workflows/ci.yml is passed from secrets or vars, but is not listed in any example file.
+
+FAIL — 2 errors, 1 warning.
+exit=1</code></pre>
+        <p>To check the job environment with the CLI instead, use pair mode with an empty file and <code>--from-env</code>. Same environment as the Lite run:</p>
+        <pre class="code-block"><code>$ envgate check --env /dev/null --example .env.example --from-env
+EnvGate check
+  example: .env.example
+  env:     ../../../dev/null
+
+Errors (1):
+  [missing_key] REDIS_URL: Missing key "REDIS_URL" (required by .env.example)
+
+Warnings (1):
+  [actions_undocumented] SENTRY_DSN: GitHub Actions env "SENTRY_DSN" in .github/workflows/ci.yml is passed from secrets or vars, but is not listed in any example file.
+
+FAIL — 1 error, 1 warning.
+exit=1</code></pre>
+        <p>Note what it did not report: the empty <code>JWT_SECRET</code>. See below.</p>
+
+        <h2>What EnvGate does not catch</h2>
+        <ul>
+          <li><strong>It does not detect the import-order bug.</strong> With a complete <code>.env</code> in the sample repo, <code>envgate check</code> printed <code>PASS — no violations.</code> (one warning, for <code>SENTRY_DSN</code>), while <code>node src/broken.js</code> in the same repo still printed <code>db.js sees DATABASE_URL = undefined</code>. Neither the CLI nor Lite reads your JavaScript or knows when <code>config()</code> runs.</li>
+          <li><strong>It does not know where your loader looks.</strong> The CLI checks the <code>.env</code> next to <code>.env.example</code>. It cannot tell that the app is started from <code>src/</code> or a Docker <code>WORKDIR</code> where dotenv will find no file.</li>
+          <li><strong>The CLI&rsquo;s <code>--from-env</code> counts an empty value as present.</strong> In the run above, <code>JWT_SECRET=""</code> passed. For empty secrets, use Lite with <code>fail-on-empty: "true"</code> or the env module above.</li>
+          <li><strong>Scan mode with no <code>.env</code> checks no values.</strong> In a clean checkout with <code>JWT_SECRET</code> empty and <code>REDIS_URL</code> unset in the shell, plain <code>envgate check</code> printed <code>env: (none)</code> and <code>PASS — no violations.</code>, because a missing sibling <code>.env</code> is not an error in scan mode.</li>
+          <li><strong>Scan mode reads other <code>.env.*</code> files too.</strong> While testing, a backup copy named <code>.env.bak</code> in the repo root was picked up (<code>env: .env, .env.bak</code>) and checked like a real env file. Keep stray copies out of the scanned directory, or skip them with <code>--ignore .env.bak</code> (which removed it from the <code>env:</code> line in a rerun).</li>
+          <li><strong>It does not read application code.</strong> A module that reads <code>process.env.SOME_KEY</code> not listed in <code>.env.example</code> or a workflow <code>env:</code> block is invisible to both tools.</li>
+          <li><strong>Lite reads the job environment, not <code>.env</code>, unless you pass <code>env-file</code>.</strong> It is a CI check, not a check of your local file.</li>
+          <li><strong>Present is not correct.</strong> A non-empty <code>DATABASE_URL</code> that points at the wrong database passes every check on this page.</li>
+        </ul>
+
+      </section>
+      <section class="cta-box" aria-label="EnvGate">
+        <h2>Want more than a missing-key check?</h2>
+        <p>The free <a href="https://github.com/ESS2292/envgate-action">EnvGate Lite GitHub Action</a> fails a CI job when a key from <code>.env.example</code> isn&rsquo;t set. The full <strong>EnvGate CLI</strong> also reports GitHub Actions and Compose keys missing from <code>.env.example</code>, flags placeholder and empty values, extra keys (optionally as errors), and a focused set of high-confidence secret shapes &mdash; locally or in any CI &mdash; with a JSON report and values always redacted.</p>
+        <p><strong>$19 one-time</strong> &middot; Node 18+ &middot; zero runtime dependencies &middot; MIT source included.</p>
+        <p><a class="cta-link" href="../index.html#checks">See what EnvGate checks &rarr;</a></p>
+      </section>
+      <section>
+        <h2>Related guides</h2>
+        <ul>
+          <li><a href="jest-vitest-process-env-undefined-in-ci.html">Jest or Vitest: <code>process.env</code> variable undefined in CI (the <code>.env</code> file is not loaded)</a></li>
+          <li><a href="github-actions-empty-secrets.html">GitHub Actions secret is empty: why and how to fail fast</a></li>
+          <li><a href="dotenv-vs-env-example.html">dotenv vs .env.example: keeping config in sync</a></li>
+          <li><a href="prevent-node-deploy-failures-missing-env-vars.html">Prevent Node.js deploys failing from missing env vars</a></li>
+        </ul>
+      </section>
+    </main>
+    <footer>
+      <nav class="family-nav" aria-label="Other tools in this family">
+        <span class="family-label">Also:</span>
+          <a href="https://ess2292.github.io/envgate/" aria-current="page">EnvGate</a>
+          <a href="https://ess2292.github.io/runtimegate/">RuntimeGate</a>
+          <a href="https://ess2292.github.io/lockgate/">LockGate</a>
+          <a href="https://ess2292.github.io/servicegate/">ServiceGate</a>
+      </nav>
+<div class="footer-row">
+        <div>
+          EnvGate 0.2.1 by Emilio Straubel &middot; $19 one-time &middot; MIT source included &middot; no tracking
+        </div>
+        <div class="footer-links">
+          <a href="../index.html">Home</a>
+          <a href="index.html" aria-current="page">Guides</a>
+          <a href="../privacy.html">Privacy</a>
+          <a href="../terms.html">Terms</a>
+          <a href="https://github.com/ESS2292/envgate-action">Lite Action</a>
+          <a href="https://github.com/ESS2292/envgate-action/issues">Issues</a>
+        </div>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>
